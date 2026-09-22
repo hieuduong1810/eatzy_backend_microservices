@@ -1,0 +1,245 @@
+version: '3.8'
+
+x-env-mapping: &env-mapping
+  EUREKA_URL: http://eatzy-discovery-server:8761/eureka/
+  EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eatzy-discovery-server:8761/eureka/
+  DB_HOST: ${DB_HOST}
+  DB_PORT: ${DB_PORT}
+  DB_USERNAME: ${DB_USERNAME}
+  DB_PASSWORD: ${DB_PASSWORD}
+  REDIS_HOST: ${REDIS_HOST}
+  REDIS_PORT: ${REDIS_PORT}
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  SPRING_CONFIG_IMPORT: optional:configserver:http://eatzy-config-server:8888
+  JWT_KEYSTORE_PATH: file:/app/eatzy.jks
+
+services:
+  # ==========================================
+  # =============== INFRASTRUCTURE ===========
+  # ==========================================
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    container_name: zookeeper
+    restart: always
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    container_name: kafka
+    restart: always
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: DOCKER://0.0.0.0:29092,HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: DOCKER://kafka:29092,HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: DOCKER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+
+
+  # ==========================================
+  # ============ CORE SERVICES ===============
+  # ==========================================
+  eatzy-discovery-server:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-discovery-server:latest
+    build:
+      context: .
+      dockerfile: eatzy-discovery-server/Dockerfile
+    container_name: eatzy-discovery-server
+    restart: always
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8761/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  eatzy-config-server:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-config-server:latest
+    build:
+      context: .
+      dockerfile: eatzy-config-server/Dockerfile
+    container_name: eatzy-config-server
+    restart: always
+    ports:
+      - "8888:8888"
+    depends_on:
+      - eatzy-discovery-server
+    env_file:
+      - .env
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eatzy-discovery-server:8761/eureka/
+
+  # ==========================================
+  # ============ BUSINESS SERVICES ===========
+  # ==========================================
+  eatzy-api-gateway:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-api-gateway:latest
+    build:
+      context: .
+      dockerfile: eatzy-api-gateway/Dockerfile
+    container_name: eatzy-api-gateway
+    restart: always
+    ports:
+      - "8080:8080"
+    depends_on:
+      - eatzy-discovery-server
+      - eatzy-config-server
+    env_file:
+      - .env
+    environment:
+      <<: *env-mapping
+
+  eatzy-auth-service:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-auth-service:latest
+    build:
+      context: .
+      dockerfile: eatzy-auth-service/Dockerfile
+    container_name: eatzy-auth-service
+    restart: always
+    ports:
+      - "8081:8081"
+    depends_on:
+      - eatzy-discovery-server
+      - eatzy-config-server
+      - kafka
+    env_file:
+      - .env
+    environment:
+      <<: *env-mapping
+    volumes:
+      - ./eatzy.jks:/app/eatzy.jks:ro
+
+  eatzy-restaurant-service:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-restaurant-service:latest
+    build:
+      context: .
+      dockerfile: eatzy-restaurant-service/Dockerfile
+    container_name: eatzy-restaurant-service
+    restart: always
+    ports:
+      - "8082:8082"
+    depends_on:
+      - eatzy-discovery-server
+      - eatzy-config-server
+      - kafka
+    env_file:
+      - .env
+    environment:
+      <<: *env-mapping
+
+  eatzy-order-service:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-order-service:latest
+    build:
+      context: .
+      dockerfile: eatzy-order-service/Dockerfile
+    container_name: eatzy-order-service
+    restart: always
+    ports:
+      - "8083:8083"
+    depends_on:
+      - eatzy-discovery-server
+      - eatzy-config-server
+      - kafka
+    env_file:
+      - .env
+    environment:
+      <<: *env-mapping
+
+  eatzy-communication-service:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-communication-service:latest
+    build:
+      context: .
+      dockerfile: eatzy-communication-service/Dockerfile
+    container_name: eatzy-communication-service
+    restart: always
+    ports:
+      - "8084:8084"
+    depends_on:
+      - eatzy-discovery-server
+      - eatzy-config-server
+      - kafka
+    env_file:
+      - .env
+    environment:
+      <<: *env-mapping
+
+  eatzy-cart-service:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-cart-service:latest
+    build:
+      context: .
+      dockerfile: eatzy-cart-service/Dockerfile
+    container_name: eatzy-cart-service
+    restart: always
+    ports:
+      - "8085:8085"
+    depends_on:
+      - eatzy-discovery-server
+      - eatzy-config-server
+    env_file:
+      - .env
+    environment:
+      <<: *env-mapping
+
+  eatzy-payment-service:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-payment-service:latest
+    build:
+      context: .
+      dockerfile: eatzy-payment-service/Dockerfile
+    container_name: eatzy-payment-service
+    restart: always
+    ports:
+      - "8086:8086"
+    depends_on:
+      - eatzy-discovery-server
+      - eatzy-config-server
+    env_file:
+      - .env
+    environment:
+      <<: *env-mapping
+
+  eatzy-interaction-service:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-interaction-service:latest
+    build:
+      context: .
+      dockerfile: eatzy-interaction-service/Dockerfile
+    container_name: eatzy-interaction-service
+    restart: always
+    ports:
+      - "8087:8087"
+    depends_on:
+      - eatzy-discovery-server
+      - eatzy-config-server
+      - kafka
+    env_file:
+      - .env
+    environment:
+      <<: *env-mapping
+
+  eatzy-system-config-service:
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-system-config-service:latest
+    build:
+      context: .
+      dockerfile: eatzy-system-config-service/Dockerfile
+    container_name: eatzy-system-config-service
+    restart: always
+    ports:
+      - "8088:8088"
+    depends_on:
+      - eatzy-discovery-server
+      - eatzy-config-server
+    env_file:
+      - .env
+    environment:
+      <<: *env-mapping
